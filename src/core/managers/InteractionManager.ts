@@ -1,8 +1,9 @@
 import * as ProtoUtils from '../../utils/ProtoUtils.js';
-import { throwIfMissing, u8ToBase64 } from '../../utils/Utils.js';
-import { CreateCommentParams, NotificationPreferences } from '../../../protos/generated/misc/params.js';
+import { throwIfMissing, u8ToBase64, InnertubeError } from '../../utils/Utils.js';
+import { CreateCommentParams, CreateBackstagePostParams, NotificationPreferences } from '../../../protos/generated/misc/params.js';
 import type { Actions, ApiResponse } from '../index.js';
 import NavigationEndpoint from '../../parser/classes/NavigationEndpoint.js';
+import AccountManager from './AccountManager.js';
 
 export default class InteractionManager {
   readonly #actions: Actions;
@@ -140,6 +141,39 @@ export default class InteractionManager {
     });
 
     return create_comment_endpoint.call(this.#actions);
+  }
+
+  /**
+   * Creates a Community Post.
+   * @param text - The text of the post.
+   */
+  async post(text: string): Promise<ApiResponse> {
+    throwIfMissing({ text });
+
+    if (!this.#actions.session.logged_in)
+      throw new Error('You must be signed in to perform this operation.');
+
+    const account_manager = new AccountManager(this.#actions);
+    const accounts = await account_manager.getInfo(true);
+    const active_account = accounts.find(acc => acc.is_selected);
+    const channel_id = active_account?.endpoint?.payload?.browseId;
+
+    if (!channel_id)
+      throw new InnertubeError('Could not find channel ID.');
+
+    const writer = CreateBackstagePostParams.encode({
+      channelId: channel_id,
+      f2: 1,
+      f6: { f3: 6 },
+      f9: { f1: 2 }
+    });
+
+    const params = u8ToBase64(writer.finish());
+
+    return this.#actions.execute('/comment/create_comment', {
+      createBackstagePostParams: params,
+      commentText: text
+    });
   }
 
   /**
